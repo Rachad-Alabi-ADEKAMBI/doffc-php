@@ -24,6 +24,8 @@ if (!isset($_SESSION['user_id'])) {
     <link rel="icon" href="favicon.ico" type="image/x-icon">
     <!-- Axios CDN -->
     <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <!-- JSZip CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 </head>
 
 <body>
@@ -106,6 +108,9 @@ if (!isset($_SESSION['user_id'])) {
                         </button>
                         <button @click="printReport" class="btn-primary">
                             🖨️ Imprimer le rapport
+                        </button>
+                        <button @click="exportToFolders" class="btn-primary" :disabled="exporting">
+                            {{ exporting ? '⏳ Génération...' : '📁 Exporter les dossiers' }}
                         </button>
                     </div>
                 </div>
@@ -539,6 +544,7 @@ if (!isset($_SESSION['user_id'])) {
                     showMoreFilters: false,
                     isMobile: false,
                     loading: false,
+                    exporting: false,
                     message: "",
                     editingExpense: null,
                     expenses: [],
@@ -955,7 +961,92 @@ if (!isset($_SESSION['user_id'])) {
                 },
                 getGroupTotal(group) {
                     return group.reduce((sum, e) => sum + parseFloat(e.amount), 0);
-                }
+                },
+                async exportToFolders() {
+                    if (this.filteredExpenses.length === 0) {
+                        this.message = "Aucune dépense à exporter.";
+                        setTimeout(() => (this.message = ""), 3000);
+                        return;
+                    }
+
+                    this.exporting = true;
+                    try {
+                        const zip = new JSZip();
+                        const root = zip.folder("Depenses");
+
+                        // Regrouper les dépenses par catégorie
+                        const byCategory = {};
+                        this.filteredExpenses.forEach((expense) => {
+                            const catName = this.categories[expense.type_id];
+                            if (!byCategory[catName]) byCategory[catName] = [];
+                            byCategory[catName].push(expense);
+                        });
+
+                        // Pour chaque catégorie, créer un sous-dossier
+                        for (const [catName, expenses] of Object.entries(byCategory)) {
+                            const catFolder = root.folder(catName);
+
+                            // Compter les occurrences par date pour éviter les conflits de noms
+                            const dateCount = {};
+
+                            for (const expense of expenses) {
+                                // Formater la date en dd-mm-yyyy
+                                const [year, month, day] = expense.date.split("-");
+                                const baseName = `${day}-${month}-${year}`;
+
+                                // Gérer les doublons de date dans la même catégorie
+                                dateCount[baseName] = (dateCount[baseName] || 0) + 1;
+                                const suffix = dateCount[baseName] > 1 ? `_${dateCount[baseName]}` : "";
+
+                                if (expense.image) {
+                                    try {
+                                        const imageUrl = `https://doffc.xo.je/public/images/${expense.image}`;
+                                        const resp = await fetch(imageUrl);
+                                        const blob = await resp.blob();
+                                        const ext = expense.image.split(".").pop().toLowerCase();
+                                        catFolder.file(`${baseName}${suffix}.${ext}`, blob);
+                                    } catch {
+                                        // Si fetch échoue, créer un fichier texte
+                                        const lines = [
+                                            `Date : ${day}/${month}/${year}`,
+                                            `Catégorie : ${catName}`,
+                                            `Montant : ${expense.amount} FCFA`,
+                                            `Commentaire : ${expense.comment || "-"}`,
+                                        ].join("\n");
+                                        catFolder.file(`${baseName}${suffix}.txt`, lines);
+                                    }
+                                } else {
+                                    const lines = [
+                                        `Date : ${day}/${month}/${year}`,
+                                        `Catégorie : ${catName}`,
+                                        `Montant : ${expense.amount} FCFA`,
+                                        `Commentaire : ${expense.comment || "-"}`,
+                                    ].join("\n");
+                                    catFolder.file(`${baseName}${suffix}.txt`, lines);
+                                }
+                            }
+                        }
+
+                        // Générer et télécharger le ZIP
+                        const content = await zip.generateAsync({ type: "blob" });
+                        const url = URL.createObjectURL(content);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = "Depenses.zip";
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
+
+                        this.message = "Dossier exporté avec succès ! Extrayez Depenses.zip dans votre dossier Téléchargements.";
+                        setTimeout(() => (this.message = ""), 6000);
+                    } catch (e) {
+                        this.message = "Erreur lors de l'export : " + e.message;
+                        setTimeout(() => (this.message = ""), 4000);
+                    } finally {
+                        this.exporting = false;
+                    }
+                },
             },
         }).mount("#app");
     </script>

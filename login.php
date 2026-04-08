@@ -69,7 +69,7 @@ if (isset($_SESSION['user_id'])) {
     </div>
 
     <script>
-        axios.defaults.baseURL = "/api/";
+        axios.defaults.baseURL = "api/";
         const {
             createApp
         } = Vue;
