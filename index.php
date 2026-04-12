@@ -1,31 +1,31 @@
 <?php
 session_start();
 
-// s'il n'y a pas de session, rediriger vers login.php
+// Rediriger vers login.php si l'utilisateur n'est pas connecté
 if (!isset($_SESSION['user_id'])) {
     header("Location: login.php");
     exit;
 }
-
 ?>
 
-
 <!DOCTYPE html>
-<html lang="en">
+<html lang="fr">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>DOFFC - Dépenses</title>
-    <link
-        rel="stylesheet"
-        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css" />
-    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css" />
     <link rel="icon" href="favicon.ico" type="image/x-icon">
-    <!-- Axios CDN -->
+
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <!-- Axios : requêtes HTTP -->
     <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
-    <!-- JSZip CDN -->
+    <!-- JSZip : export en dossiers ZIP -->
     <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+    <!-- SheetJS : export Excel (.xlsx) -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
 
 <body>
@@ -33,9 +33,8 @@ if (!isset($_SESSION['user_id'])) {
         <div class="app-container">
             <?php include 'sidebar.php'; ?>
 
-            <!-- Contenu principal -->
-            <div v-if="message" class="message no-print">{{ message }}</div>
             <main class="main-content">
+
                 <!-- Header avec burger menu -->
                 <header class="page-header no-print">
                     <button class="burger-btn" @click="toggleSidebar">
@@ -46,9 +45,9 @@ if (!isset($_SESSION['user_id'])) {
                     <h2 class="page-title">Gestion des Dépenses</h2>
                 </header>
 
-                <!-- Section filtres responsive -->
-                <div class="filters-section no-print" id="filters-section">
-                    <!-- Filtre de recherche visible toujours -->
+                <!-- Section filtres -->
+                <div class="filters-section no-print">
+                    <!-- Barre de recherche + bouton toggle mobile -->
                     <div class="search-filter-wrapper">
                         <input
                             type="text"
@@ -64,11 +63,12 @@ if (!isset($_SESSION['user_id'])) {
                         </button>
                     </div>
 
-                    <!-- Autres filtres (masqués en mobile) -->
+                    <!-- Filtres avancés (masqués sur mobile par défaut) -->
                     <div
                         v-show="!isMobile || showMoreFilters"
                         class="filters-grid"
                         :class="{ expanded: showMoreFilters || !isMobile }">
+
                         <div class="filter-item">
                             <label>Catégorie</label>
                             <select v-model="filters.category">
@@ -100,25 +100,27 @@ if (!isset($_SESSION['user_id'])) {
                         </div>
                     </div>
 
-                    <div
-                        class="filters-actions"
-                        :class="{ 'show-actions': !isMobile || showMoreFilters }">
+                    <!-- Boutons d'action -->
+                    <div class="filters-actions" :class="{ 'show-actions': !isMobile || showMoreFilters }">
                         <button @click="resetFilters" class="btn-secondary">
                             Réinitialiser
                         </button>
                         <button @click="printReport" class="btn-primary">
-                            🖨️ Imprimer le rapport
+                            🖨️ Imprimer
                         </button>
                         <button @click="exportToFolders" class="btn-primary" :disabled="exporting">
                             {{ exporting ? '⏳ Génération...' : '📁 Exporter les dossiers' }}
                         </button>
+                        <button @click="openExcelExport" class="btn-success">
+                            📊 Exporter en Excel
+                        </button>
                     </div>
                 </div>
 
-                <!-- Message de notification -->
+                <!-- Message de notification (succès / erreur) -->
                 <div v-if="message" class="message no-print">{{ message }}</div>
 
-                <!-- Statistiques -->
+                <!-- Cartes statistiques -->
                 <div class="stats-grid no-print">
                     <div class="stat-card">
                         <div class="stat-label">Total des dépenses</div>
@@ -130,19 +132,19 @@ if (!isset($_SESSION['user_id'])) {
                     </div>
                 </div>
 
-                <!-- Tableau des dépenses avec pagination et miniatures -->
+                <!-- Tableau des dépenses -->
                 <div class="table-container no-print">
+
+                    <!-- Vue groupée -->
                     <template v-if="filters.groupBy">
-                        <!-- Vue groupée -->
                         <div
                             v-for="(group, key) in paginatedGroupedExpenses"
                             :key="key"
                             class="group-section">
                             <h3 class="group-title">{{ getGroupTitle(key) }}</h3>
                             <div class="group-total">
-                                Total: {{ formatCurrency(getGroupTotal(group)) }}
+                                Total : {{ formatCurrency(getGroupTotal(group)) }}
                             </div>
-
                             <div class="expenses-table-wrapper">
                                 <table class="expenses-table">
                                     <thead>
@@ -158,70 +160,33 @@ if (!isset($_SESSION['user_id'])) {
                                     <tbody>
                                         <tr v-for="expense in group" :key="expense.id">
                                             <td data-label="Image">
-                                                <div
-                                                    v-if="expense.image"
-                                                    class="image-thumbnail"
-                                                    @click="viewImage(expense.image)">
-                                                    <img
-                                                        v-if="!isPDF(expense.image)"
-                                                        :src="`https://doffc.xo.je/public/images/${expense.image}`"
-                                                        :alt="expense.comment" />
+                                                <div v-if="expense.image" class="image-thumbnail" @click="viewImage(expense.image)">
+                                                    <img v-if="!isPDF(expense.image)" :src="`https://doffc.xo.je/public/images/${expense.image}`" :alt="expense.comment" />
                                                     <div v-else class="pdf-indicator">PDF</div>
                                                 </div>
                                                 <div v-else class="no-image">-</div>
                                             </td>
                                             <td data-label="Date">{{ formatDate(expense.date) }}</td>
                                             <td data-label="Catégorie">
-                                                <span
-                                                    :class="[
-                                'category-badge',
-                                getCategoryClass(expense.type_id),
-                                ]">
+                                                <span :class="['category-badge', getCategoryClass(expense.type_id)]">
                                                     {{ categories[expense.type_id] }}
                                                 </span>
                                             </td>
                                             <td data-label="Commentaire">
-                                                <span class="text-truncate">{{
-                                expense.comment || "-"
-                            }}</span>
+                                                <span class="text-truncate">{{ expense.comment || "-" }}</span>
                                             </td>
                                             <td data-label="Montant" class="amount-cell">
                                                 {{ formatCurrency(expense.amount) }}
                                             </td>
                                             <td data-label="Actions" class="actions-cell">
-                                                <button
-                                                    @click="editExpense(expense)"
-                                                    class="btn-edit-small"
-                                                    title="Modifier">
-                                                    <svg
-                                                        xmlns="http://www.w3.org/2000/svg"
-                                                        width="16"
-                                                        height="16"
-                                                        viewBox="0 0 24 24"
-                                                        fill="none"
-                                                        stroke="currentColor"
-                                                        stroke-width="2"
-                                                        stroke-linecap="round"
-                                                        stroke-linejoin="round">
-                                                        <path
-                                                            d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+                                                <button @click="editExpense(expense)" class="btn-edit-small" title="Modifier">
+                                                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                                        <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
                                                         <path d="m15 5 4 4" />
                                                     </svg>
                                                 </button>
-                                                <button
-                                                    @click="deleteExpense(expense.id)"
-                                                    class="btn-delete-small"
-                                                    title="Supprimer">
-                                                    <svg
-                                                        xmlns="http://www.w3.org/2000/svg"
-                                                        width="16"
-                                                        height="16"
-                                                        viewBox="0 0 24 24"
-                                                        fill="none"
-                                                        stroke="currentColor"
-                                                        stroke-width="2"
-                                                        stroke-linecap="round"
-                                                        stroke-linejoin="round">
+                                                <button @click="deleteExpense(expense.id)" class="btn-delete-small" title="Supprimer">
+                                                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                                         <path d="M3 6h18" />
                                                         <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
                                                         <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
@@ -235,8 +200,8 @@ if (!isset($_SESSION['user_id'])) {
                         </div>
                     </template>
 
+                    <!-- Vue liste standard -->
                     <template v-else>
-                        <!-- Vue liste standard avec tableau -->
                         <div class="expenses-table-wrapper">
                             <table class="expenses-table">
                                 <thead>
@@ -252,70 +217,33 @@ if (!isset($_SESSION['user_id'])) {
                                 <tbody>
                                     <tr v-for="expense in paginatedExpenses" :key="expense.id">
                                         <td data-label="Image">
-                                            <div
-                                                v-if="expense.image"
-                                                class="image-thumbnail"
-                                                @click="viewImage(expense.image)">
-                                                <img
-                                                    v-if="!isPDF(expense.image)"
-                                                    :src="`https://doffc.xo.je/public/images/${expense.image}`"
-                                                    :alt="expense.comment" />
+                                            <div v-if="expense.image" class="image-thumbnail" @click="viewImage(expense.image)">
+                                                <img v-if="!isPDF(expense.image)" :src="`https://doffc.xo.je/public/images/${expense.image}`" :alt="expense.comment" />
                                                 <div v-else class="pdf-indicator">PDF</div>
                                             </div>
                                             <div v-else class="no-image">-</div>
                                         </td>
                                         <td data-label="Date">{{ formatDate(expense.date) }}</td>
                                         <td data-label="Catégorie">
-                                            <span
-                                                :class="[
-                                'category-badge',
-                                getCategoryClass(expense.type_id),
-                            ]">
+                                            <span :class="['category-badge', getCategoryClass(expense.type_id)]">
                                                 {{ categories[expense.type_id] }}
                                             </span>
                                         </td>
                                         <td data-label="Commentaire">
-                                            <span class="text-truncate">{{
-                            expense.comment || "-"
-                            }}</span>
+                                            <span class="text-truncate">{{ expense.comment || "-" }}</span>
                                         </td>
                                         <td data-label="Montant" class="amount-cell">
                                             {{ formatCurrency(expense.amount) }}
                                         </td>
                                         <td data-label="Actions" class="actions-cell">
-                                            <button
-                                                @click="editExpense(expense)"
-                                                class="btn-edit-small"
-                                                title="Modifier">
-                                                <svg
-                                                    xmlns="http://www.w3.org/2000/svg"
-                                                    width="16"
-                                                    height="16"
-                                                    viewBox="0 0 24 24"
-                                                    fill="none"
-                                                    stroke="currentColor"
-                                                    stroke-width="2"
-                                                    stroke-linecap="round"
-                                                    stroke-linejoin="round">
-                                                    <path
-                                                        d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+                                            <button @click="editExpense(expense)" class="btn-edit-small" title="Modifier">
+                                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                                    <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
                                                     <path d="m15 5 4 4" />
                                                 </svg>
                                             </button>
-                                            <button
-                                                @click="deleteExpense(expense.id)"
-                                                class="btn-delete-small"
-                                                title="Supprimer">
-                                                <svg
-                                                    xmlns="http://www.w3.org/2000/svg"
-                                                    width="16"
-                                                    height="16"
-                                                    viewBox="0 0 24 24"
-                                                    fill="none"
-                                                    stroke="currentColor"
-                                                    stroke-width="2"
-                                                    stroke-linecap="round"
-                                                    stroke-linejoin="round">
+                                            <button @click="deleteExpense(expense.id)" class="btn-delete-small" title="Supprimer">
+                                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                                     <path d="M3 6h18" />
                                                     <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
                                                     <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
@@ -328,24 +256,15 @@ if (!isset($_SESSION['user_id'])) {
                         </div>
                     </template>
 
+                    <!-- État vide -->
                     <div v-if="filteredExpenses.length === 0" class="empty-state">
                         <p>Aucune dépense trouvée</p>
                     </div>
 
-                    <!-- Pagination élégante -->
+                    <!-- Pagination -->
                     <div v-if="totalPages > 1" class="pagination">
-                        <button
-                            @click="currentPage = 1"
-                            :disabled="currentPage === 1"
-                            class="pagination-btn">
-                            ««
-                        </button>
-                        <button
-                            @click="currentPage--"
-                            :disabled="currentPage === 1"
-                            class="pagination-btn">
-                            ‹
-                        </button>
+                        <button @click="currentPage = 1" :disabled="currentPage === 1" class="pagination-btn">««</button>
+                        <button @click="currentPage--" :disabled="currentPage === 1" class="pagination-btn">‹</button>
 
                         <button
                             v-for="page in visiblePages"
@@ -355,38 +274,22 @@ if (!isset($_SESSION['user_id'])) {
                             {{ page }}
                         </button>
 
-                        <button
-                            @click="currentPage++"
-                            :disabled="currentPage === totalPages"
-                            class="pagination-btn">
-                            ›
-                        </button>
-                        <button
-                            @click="currentPage = totalPages"
-                            :disabled="currentPage === totalPages"
-                            class="pagination-btn">
-                            »»
-                        </button>
+                        <button @click="currentPage++" :disabled="currentPage === totalPages" class="pagination-btn">›</button>
+                        <button @click="currentPage = totalPages" :disabled="currentPage === totalPages" class="pagination-btn">»»</button>
 
                         <span class="pagination-info">
-                            Page {{ currentPage }} sur {{ totalPages }} ({{
-                    filteredExpenses.length
-                    }}
-                            dépenses)
+                            Page {{ currentPage }} sur {{ totalPages }} ({{ filteredExpenses.length }} dépenses)
                         </span>
                     </div>
                 </div>
 
-                <!-- Formulaire d'ajout/modification (modal) -->
-                <div
-                    v-if="showForm"
-                    class="modal-overlay no-print"
-                    @click.self="closeForm">
+                <!-- ============================================================
+                     MODAL : Ajout / Modification d'une dépense
+                ============================================================ -->
+                <div v-if="showForm" class="modal-overlay no-print" @click.self="closeForm">
                     <div class="modal-content">
                         <div class="modal-header">
-                            <h3>
-                                {{ editingExpense ? "Modifier la dépense" : "Nouvelle dépense" }}
-                            </h3>
+                            <h3>{{ editingExpense ? "Modifier la dépense" : "Nouvelle dépense" }}</h3>
                             <button @click="closeForm" class="close-btn">✕</button>
                         </div>
 
@@ -417,16 +320,11 @@ if (!isset($_SESSION['user_id'])) {
 
                             <div class="form-group">
                                 <label>Image justificative (ou PDF)</label>
-                                <input
-                                    type="file"
-                                    @change="handleFileUpload"
-                                    accept="image/*,.pdf" />
+                                <input type="file" @change="handleFileUpload" accept="image/*,.pdf" />
                             </div>
 
                             <div class="form-actions">
-                                <button type="button" @click="closeForm" class="btn-secondary">
-                                    Annuler
-                                </button>
+                                <button type="button" @click="closeForm" class="btn-secondary">Annuler</button>
                                 <button type="submit" class="btn-primary" :disabled="loading">
                                     {{ loading ? "Enregistrement..." : "Enregistrer" }}
                                 </button>
@@ -435,11 +333,121 @@ if (!isset($_SESSION['user_id'])) {
                     </div>
                 </div>
 
-                <!-- Visionneuse d'image/PDF -->
-                <div
-                    v-if="viewingImage"
-                    class="image-viewer-overlay no-print"
-                    @click="closeImageViewer">
+                <!-- ============================================================
+                     MODAL : Export Excel
+                ============================================================ -->
+                <div v-if="showExcelModal" class="modal-overlay no-print" @click.self="closeExcelExport">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h3>📊 Exporter en Excel</h3>
+                            <button @click="closeExcelExport" class="close-btn">✕</button>
+                        </div>
+
+                        <div class="expense-form">
+
+                            <!-- Périmètre : vue filtrée ou toutes les dépenses -->
+                            <div class="form-group">
+                                <label>Données à exporter</label>
+                                <select v-model="excelOptions.scope">
+                                    <option value="filtered">
+                                        Vue actuelle (filtres appliqués — {{ filteredExpenses.length }} dépenses)
+                                    </option>
+                                    <option value="all">
+                                        Toutes les dépenses ({{ expenses.length }} dépenses)
+                                    </option>
+                                </select>
+                            </div>
+
+                            <!-- Filtre catégorie supplémentaire (seulement si scope = "all") -->
+                            <div class="form-group" v-if="excelOptions.scope === 'all'">
+                                <label>Catégorie</label>
+                                <select v-model="excelOptions.category">
+                                    <option value="">Toutes les catégories</option>
+                                    <option v-for="(label, id) in categories" :key="id" :value="id">
+                                        {{ label }}
+                                    </option>
+                                </select>
+                            </div>
+
+                            <!-- Filtre période supplémentaire (seulement si scope = "all") -->
+                            <div v-if="excelOptions.scope === 'all'" class="form-group">
+                                <label>Période</label>
+                                <div class="date-range-row">
+                                    <div class="date-range-item">
+                                        <label class="label-small">Du</label>
+                                        <input type="date" v-model="excelOptions.startDate" />
+                                    </div>
+                                    <div class="date-range-item">
+                                        <label class="label-small">Au</label>
+                                        <input type="date" v-model="excelOptions.endDate" />
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Organisation des onglets -->
+                            <div class="form-group">
+                                <label>Organisation des onglets</label>
+                                <select v-model="excelOptions.sheetMode">
+                                    <option value="single">Une seule feuille (toutes les dépenses)</option>
+                                    <option value="by_category">Un onglet par catégorie</option>
+                                </select>
+                            </div>
+
+                            <!-- Sélection des colonnes -->
+                            <div class="form-group">
+                                <label>Colonnes à inclure</label>
+                                <div class="columns-checklist">
+                                    <label class="checkbox-label">
+                                        <input type="checkbox" v-model="excelOptions.columns.date" />
+                                        Date
+                                    </label>
+                                    <label class="checkbox-label">
+                                        <input type="checkbox" v-model="excelOptions.columns.category" />
+                                        Catégorie
+                                    </label>
+                                    <label class="checkbox-label">
+                                        <input type="checkbox" v-model="excelOptions.columns.comment" />
+                                        Commentaire
+                                    </label>
+                                    <label class="checkbox-label">
+                                        <input type="checkbox" v-model="excelOptions.columns.amount" />
+                                        Montant (FCFA)
+                                    </label>
+                                    <label class="checkbox-label">
+                                        <input type="checkbox" v-model="excelOptions.columns.image" />
+                                        Nom du fichier joint
+                                    </label>
+                                </div>
+                            </div>
+
+                            <!-- Aperçu du résultat -->
+                            <div class="export-preview">
+                                <strong>{{ excelPreviewCount }} dépense(s)</strong> seront exportées
+                                dans <strong>{{ excelOptions.sheetMode === 'by_category' ? 'plusieurs onglets' : '1 onglet' }}</strong>
+                                avec <strong>{{ selectedColumnsCount }} colonne(s)</strong>.
+                            </div>
+
+                            <div class="form-actions">
+                                <button type="button" @click="closeExcelExport" class="btn-secondary">
+                                    Annuler
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="runExcelExport"
+                                    class="btn-success"
+                                    :disabled="excelPreviewCount === 0 || selectedColumnsCount === 0">
+                                    ⬇️ Télécharger le fichier Excel
+                                </button>
+                            </div>
+
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ============================================================
+                     VISIONNEUSE : Image ou PDF
+                ============================================================ -->
+                <div v-if="viewingImage" class="image-viewer-overlay no-print" @click="closeImageViewer">
                     <div class="image-viewer-content" @click.stop>
                         <button @click="closeImageViewer" class="close-btn-viewer">✕</button>
                         <div v-if="!isPDF(viewingImage)" class="image-container">
@@ -449,10 +457,7 @@ if (!isset($_SESSION['user_id'])) {
                             <iframe :src="`https://doffc.xo.je/public/images/${viewingImage}`" frameborder="0"></iframe>
                             <p class="pdf-note">
                                 Fichier PDF •
-                                <a
-                                    :href="`https://doffc.xo.je/public/images/${viewingImage}`"
-                                    target="_blank"
-                                    class="pdf-link">
+                                <a :href="`https://doffc.xo.je/public/images/${viewingImage}`" target="_blank" class="pdf-link">
                                     Ouvrir dans un nouvel onglet
                                 </a>
                             </p>
@@ -460,17 +465,18 @@ if (!isset($_SESSION['user_id'])) {
                     </div>
                 </div>
 
-                <!-- Bouton flottant pour ajouter -->
+                <!-- Bouton flottant : ajouter une dépense -->
                 <button class="fab no-print" @click="openForm">+</button>
+
             </main>
 
-            <!-- Zone d'impression optimisée -->
+            <!-- ============================================================
+                 ZONE D'IMPRESSION (masquée à l'écran, visible à l'impression)
+            ============================================================ -->
             <div id="print-area" class="print-area">
                 <div class="print-header">
                     <h1>DOFFOU CORPORATE</h1>
-                    <p>
-                        <strong>IFU:</strong> 0214578952 | <strong>Tél:</strong> 0196563671
-                    </p>
+                    <p><strong>IFU:</strong> 0214578952 | <strong>Tél:</strong> 0196563671</p>
                     <p>Commercialisation de concassés et de sable lagunaire</p>
                     <h2>Rapport des Dépenses</h2>
                     <p><strong>Période:</strong> {{ getPrintDateRange() }}</p>
@@ -480,9 +486,7 @@ if (!isset($_SESSION['user_id'])) {
                 <div class="print-stats">
                     <div class="print-stats-item">
                         <span class="print-stats-label">Total des dépenses</span>
-                        <span class="print-stats-value">{{
-                    formatCurrency(totalExpenses)
-                }}</span>
+                        <span class="print-stats-value">{{ formatCurrency(totalExpenses) }}</span>
                     </div>
                     <div class="print-stats-item">
                         <span class="print-stats-label">Nombre de dépenses</span>
@@ -504,19 +508,13 @@ if (!isset($_SESSION['user_id'])) {
                             <td>{{ formatDate(expense.date) }}</td>
                             <td>{{ categories[expense.type_id] }}</td>
                             <td>{{ expense.comment || "-" }}</td>
-                            <td style="text-align: right">
-                                {{ formatCurrency(expense.amount) }}
-                            </td>
+                            <td style="text-align: right">{{ formatCurrency(expense.amount) }}</td>
                         </tr>
                     </tbody>
                     <tfoot>
                         <tr>
-                            <td colspan="3" style="text-align: right">
-                                <strong>TOTAL GÉNÉRAL:</strong>
-                            </td>
-                            <td style="text-align: right">
-                                <strong>{{ formatCurrency(totalExpenses) }}</strong>
-                            </td>
+                            <td colspan="3" style="text-align: right"><strong>TOTAL GÉNÉRAL:</strong></td>
+                            <td style="text-align: right"><strong>{{ formatCurrency(totalExpenses) }}</strong></td>
                         </tr>
                     </tfoot>
                 </table>
@@ -526,368 +524,396 @@ if (!isset($_SESSION['user_id'])) {
                     <p>Rapport généré avec l'application DOFFC</p>
                 </div>
             </div>
+
         </div>
     </div>
 
     <script>
-        // axios.defaults.baseURL = "https://doffc.xo.je/api/";
         axios.defaults.baseURL = "api/";
-        const {
-            createApp
-        } = Vue;
+
+        const { createApp } = Vue;
 
         createApp({
             data() {
                 return {
+                    // --- UI state ---
                     sidebarOpen: false,
                     showForm: false,
                     showMoreFilters: false,
+                    showExcelModal: false,
                     isMobile: false,
                     loading: false,
                     exporting: false,
                     message: "",
-                    editingExpense: null,
+
+                    // --- Données ---
                     expenses: [],
+                    editingExpense: null,
+
+                    // --- Pagination ---
                     currentPage: 1,
                     itemsPerPage: 20,
+
+                    // --- Visionneuse ---
                     viewingImage: null,
+
+                    // --- Référentiel des catégories ---
                     categories: {
-                        1: "Frais divers",
-                        2: "Achats de marchandises",
-                        3: "Matériel et fournitures",
-                        4: "Salaire du personnel",
-                        5: "Loyers et charges locatives",
-                        6: "Frais de transport",
-                        7: "Internet / Eau / Électricité",
-                        8: "Entretien et réparations",
-                        9: "Services extérieurs",
+                        1:  "Frais divers",
+                        2:  "Achats de marchandises",
+                        3:  "Matériel et fournitures",
+                        4:  "Salaire du personnel",
+                        5:  "Loyers et charges locatives",
+                        6:  "Frais de transport",
+                        7:  "Internet / Eau / Électricité",
+                        8:  "Entretien et réparations",
+                        9:  "Services extérieurs",
                         10: "Autres",
                     },
+
+                    // --- Filtres du tableau principal ---
                     filters: {
-                        search: "",
-                        category: "",
+                        search:    "",
+                        category:  "",
                         startDate: "",
-                        endDate: "",
-                        groupBy: "",
+                        endDate:   "",
+                        groupBy:   "",
                     },
+
+                    // --- Formulaire ajout / modification ---
                     form: {
-                        date: "",
+                        date:    "",
                         type_id: 1,
                         comment: "",
-                        amount: "",
-                        image: null,
+                        amount:  "",
+                        image:   null,
+                    },
+
+                    // --- Options du modal d'export Excel ---
+                    excelOptions: {
+                        scope:     "filtered",  // "filtered" = vue actuelle, "all" = tout
+                        category:  "",          // filtre catégorie (scope = "all" seulement)
+                        startDate: "",          // filtre date début (scope = "all" seulement)
+                        endDate:   "",          // filtre date fin (scope = "all" seulement)
+                        sheetMode: "single",    // "single" ou "by_category"
+                        columns: {
+                            date:     true,
+                            category: true,
+                            comment:  true,
+                            amount:   true,
+                            image:    false,
+                        },
                     },
                 };
             },
-            computed: {
-                filteredExpenses() {
-                    let filtered = [...this.expenses];
 
-                    // Filtrer par recherche
+            computed: {
+                // -------------------------------------------------------
+                // Dépenses filtrées selon les filtres du tableau principal
+                // -------------------------------------------------------
+                filteredExpenses() {
+                    let result = [...this.expenses];
+
                     if (this.filters.search) {
                         const search = this.filters.search.toLowerCase();
-                        filtered = filtered.filter(
-                            (e) =>
-                            e.comment.toLowerCase().includes(search) ||
-                            this.categories[e.type_id].toLowerCase().includes(search),
+                        result = result.filter(e =>
+                            (e.comment || "").toLowerCase().includes(search) ||
+                            (this.categories[e.type_id] || "").toLowerCase().includes(search)
                         );
                     }
 
-                    // Filtrer par catégorie
                     if (this.filters.category) {
-                        filtered = filtered.filter((e) => e.type_id == this.filters.category);
+                        result = result.filter(e => e.type_id == this.filters.category);
                     }
 
-                    // Filtrer par date de début
                     if (this.filters.startDate) {
-                        filtered = filtered.filter((e) => e.date >= this.filters.startDate);
+                        result = result.filter(e => e.date >= this.filters.startDate);
                     }
 
-                    // Filtrer par date de fin
                     if (this.filters.endDate) {
-                        filtered = filtered.filter((e) => e.date <= this.filters.endDate);
+                        result = result.filter(e => e.date <= this.filters.endDate);
                     }
 
-                    return filtered;
+                    return result;
                 },
+
+                // -------------------------------------------------------
+                // Pagination
+                // -------------------------------------------------------
                 totalPages() {
                     return Math.ceil(this.filteredExpenses.length / this.itemsPerPage);
                 },
+
                 paginatedExpenses() {
                     const start = (this.currentPage - 1) * this.itemsPerPage;
-                    const end = start + this.itemsPerPage;
-                    return this.filteredExpenses.slice(start, end);
+                    return this.filteredExpenses.slice(start, start + this.itemsPerPage);
                 },
+
                 visiblePages() {
                     const pages = [];
-                    const total = this.totalPages;
+                    const total   = this.totalPages;
                     const current = this.currentPage;
 
                     if (total <= 7) {
-                        for (let i = 1; i <= total; i++) {
-                            pages.push(i);
-                        }
+                        for (let i = 1; i <= total; i++) pages.push(i);
+                    } else if (current <= 4) {
+                        for (let i = 1; i <= 5; i++) pages.push(i);
+                        pages.push("...");
+                        pages.push(total);
+                    } else if (current >= total - 3) {
+                        pages.push(1);
+                        pages.push("...");
+                        for (let i = total - 4; i <= total; i++) pages.push(i);
                     } else {
-                        if (current <= 4) {
-                            for (let i = 1; i <= 5; i++) pages.push(i);
-                            pages.push("...");
-                            pages.push(total);
-                        } else if (current >= total - 3) {
-                            pages.push(1);
-                            pages.push("...");
-                            for (let i = total - 4; i <= total; i++) pages.push(i);
-                        } else {
-                            pages.push(1);
-                            pages.push("...");
-                            for (let i = current - 1; i <= current + 1; i++) pages.push(i);
-                            pages.push("...");
-                            pages.push(total);
-                        }
+                        pages.push(1);
+                        pages.push("...");
+                        for (let i = current - 1; i <= current + 1; i++) pages.push(i);
+                        pages.push("...");
+                        pages.push(total);
                     }
 
                     return pages;
                 },
+
+                // -------------------------------------------------------
+                // Groupement
+                // -------------------------------------------------------
                 groupedExpenses() {
                     if (!this.filters.groupBy) return {};
 
                     const groups = {};
-
-                    this.filteredExpenses.forEach((expense) => {
+                    this.filteredExpenses.forEach(expense => {
                         let key;
+                        if (this.filters.groupBy === "category") key = expense.type_id;
+                        else if (this.filters.groupBy === "month") key = expense.date.substring(0, 7);
+                        else if (this.filters.groupBy === "day")   key = expense.date;
 
-                        if (this.filters.groupBy === "category") {
-                            key = expense.type_id;
-                        } else if (this.filters.groupBy === "month") {
-                            key = expense.date.substring(0, 7);
-                        } else if (this.filters.groupBy === "day") {
-                            key = expense.date;
-                        }
-
-                        if (!groups[key]) {
-                            groups[key] = [];
-                        }
+                        if (!groups[key]) groups[key] = [];
                         groups[key].push(expense);
                     });
 
                     return groups;
                 },
-                paginatedGroupedExpenses() {
-                    const groups = this.groupedExpenses;
-                    const result = {};
 
-                    Object.keys(groups).forEach((key) => {
-                        const start = (this.currentPage - 1) * this.itemsPerPage;
-                        const end = start + this.itemsPerPage;
-                        result[key] = groups[key].slice(start, end);
+                paginatedGroupedExpenses() {
+                    const result = {};
+                    const start = (this.currentPage - 1) * this.itemsPerPage;
+                    const end   = start + this.itemsPerPage;
+
+                    Object.keys(this.groupedExpenses).forEach(key => {
+                        result[key] = this.groupedExpenses[key].slice(start, end);
                     });
 
                     return result;
                 },
+
+                // -------------------------------------------------------
+                // Totaux
+                // -------------------------------------------------------
                 totalExpenses() {
-                    return this.filteredExpenses.reduce(
-                        (sum, e) => sum + parseFloat(e.amount),
-                        0,
-                    );
+                    return this.filteredExpenses.reduce((sum, e) => sum + parseFloat(e.amount), 0);
                 },
-                averageExpense() {
-                    return this.filteredExpenses.length > 0 ?
-                        this.totalExpenses / this.filteredExpenses.length :
-                        0;
+
+                // -------------------------------------------------------
+                // Export Excel : données calculées selon les options du modal
+                // -------------------------------------------------------
+                excelExportData() {
+                    // Si l'utilisateur veut la vue filtrée, on réutilise filteredExpenses
+                    if (this.excelOptions.scope === "filtered") {
+                        return this.filteredExpenses;
+                    }
+
+                    // Sinon on repart de toutes les dépenses avec les filtres du modal
+                    let data = [...this.expenses];
+
+                    if (this.excelOptions.category) {
+                        data = data.filter(e => e.type_id == this.excelOptions.category);
+                    }
+                    if (this.excelOptions.startDate) {
+                        data = data.filter(e => e.date >= this.excelOptions.startDate);
+                    }
+                    if (this.excelOptions.endDate) {
+                        data = data.filter(e => e.date <= this.excelOptions.endDate);
+                    }
+
+                    return data;
+                },
+
+                // Nombre de dépenses qui seront dans le fichier (pour l'aperçu)
+                excelPreviewCount() {
+                    return this.excelExportData.length;
+                },
+
+                // Nombre de colonnes cochées (pour l'aperçu)
+                selectedColumnsCount() {
+                    return Object.values(this.excelOptions.columns).filter(Boolean).length;
                 },
             },
+
             watch: {
-                "filters.search"() {
-                    this.currentPage = 1;
-                },
-                "filters.category"() {
-                    this.currentPage = 1;
-                },
-                "filters.startDate"() {
-                    this.currentPage = 1;
-                },
-                "filters.endDate"() {
-                    this.currentPage = 1;
-                },
-                "filters.groupBy"() {
-                    this.currentPage = 1;
-                },
+                // Remettre la pagination à 1 dès qu'un filtre change
+                "filters.search"()    { this.currentPage = 1; },
+                "filters.category"()  { this.currentPage = 1; },
+                "filters.startDate"() { this.currentPage = 1; },
+                "filters.endDate"()   { this.currentPage = 1; },
+                "filters.groupBy"()   { this.currentPage = 1; },
             },
+
             mounted() {
                 this.loadExpenses();
                 this.form.date = new Date().toISOString().split("T")[0];
                 this.checkMobileView();
                 window.addEventListener("resize", this.checkMobileView);
             },
+
             beforeUnmount() {
                 window.removeEventListener("resize", this.checkMobileView);
             },
+
             methods: {
+                // -------------------------------------------------------
+                // Utilitaires UI
+                // -------------------------------------------------------
                 checkMobileView() {
                     this.isMobile = window.innerWidth < 768;
                 },
-                async loadExpenses() {
-                    try {
-                        const endpoint = "expenses.php";
 
-                        // LOG
-                        console.log("Base URL :", axios.defaults.baseURL);
-                        console.log("Endpoint :", endpoint);
-
-                        const response = await axios.get(endpoint);
-
-                        console.log("Réponse backend :", response.data);
-
-                        this.expenses = response.data.data;
-                    } catch (error) {
-                        this.message = "Erreur lors du chargement des dépenses";
-                        console.error("Erreur Axios :", error);
-                    }
-                },
                 toggleSidebar() {
                     this.sidebarOpen = !this.sidebarOpen;
                 },
+
+                showMessage(text, duration = 3000) {
+                    this.message = text;
+                    setTimeout(() => (this.message = ""), duration);
+                },
+
+                // -------------------------------------------------------
+                // Chargement des dépenses
+                // -------------------------------------------------------
+                async loadExpenses() {
+                    try {
+                        const response = await axios.get("expenses.php");
+                        this.expenses = response.data.data;
+                    } catch (error) {
+                        console.error("Erreur chargement dépenses :", error);
+                        this.showMessage("Erreur lors du chargement des dépenses");
+                    }
+                },
+
+                // -------------------------------------------------------
+                // Formulaire ajout / modification
+                // -------------------------------------------------------
                 openForm() {
-                    this.showForm = true;
                     this.editingExpense = null;
                     this.form = {
-                        date: new Date().toISOString().split("T")[0],
+                        date:    new Date().toISOString().split("T")[0],
                         type_id: 1,
                         comment: "",
-                        amount: "",
-                        image: null,
+                        amount:  "",
+                        image:   null,
                     };
+                    this.showForm = true;
                 },
+
                 closeForm() {
-                    this.showForm = false;
-                    this.editingExpense = null;
+                    this.showForm        = false;
+                    this.editingExpense  = null;
                 },
+
                 editExpense(expense) {
                     this.editingExpense = expense;
                     this.form = {
-                        date: expense.date,
+                        date:    expense.date,
                         type_id: expense.type_id,
                         comment: expense.comment,
-                        amount: expense.amount,
-                        image: null,
+                        amount:  expense.amount,
+                        image:   null,
                     };
                     this.showForm = true;
                 },
+
                 async saveExpense() {
                     this.loading = true;
-
                     try {
-                        // Création de FormData pour envoyer fichier + données
                         const formData = new FormData();
-                        formData.append("action", this.editingExpense ? "update" : "create");
-                        formData.append("type_id", this.form.type_id);
-                        formData.append("date", this.form.date);
-                        formData.append("comment", this.form.comment || "");
-                        formData.append("amount", this.form.amount);
+                        formData.append("action",   this.editingExpense ? "update" : "create");
+                        formData.append("type_id",  this.form.type_id);
+                        formData.append("date",     this.form.date);
+                        formData.append("comment",  this.form.comment || "");
+                        formData.append("amount",   this.form.amount);
 
-                        // Si image sélectionnée
                         if (this.form.image instanceof File) {
                             formData.append("image", this.form.image);
                         }
-
-                        // Si update, ajouter l'ID
                         if (this.editingExpense) {
                             formData.append("id", this.editingExpense.id);
                         }
 
-                        const endpoint = "expenses.php"; // juste le nom du fichier
-
-                        // LOG de la requête
-                        console.log("Base URL Axios:", axios.defaults.baseURL);
-                        console.log("Endpoint:", endpoint);
-                        console.log("Requête envoyée:", Array.from(formData.entries()));
-
-                        // Envoi
-                        const response = await axios.post(endpoint, formData, {
-                            headers: {
-                                "Content-Type": "multipart/form-data"
-                            },
+                        const response = await axios.post("expenses.php", formData, {
+                            headers: { "Content-Type": "multipart/form-data" },
                         });
 
-                        // LOG de la réponse
-                        console.log("URL utilisée par Axios:", response.config.url);
-                        console.log("Réponse du backend:", response.data);
-
                         if (response.data.success) {
-                            this.message = this.editingExpense ?
-                                "Dépense modifiée avec succès" :
-                                "Dépense ajoutée avec succès";
-
+                            this.showMessage(this.editingExpense ? "Dépense modifiée avec succès" : "Dépense ajoutée avec succès");
                             await this.loadExpenses();
                             this.closeForm();
-
-                            setTimeout(() => (this.message = ""), 3000);
                         } else {
-                            this.message =
-                                response.data.error || "Erreur lors de l'enregistrement";
+                            this.showMessage(response.data.error || "Erreur lors de l'enregistrement");
                         }
                     } catch (error) {
-                        console.error("Erreur Axios:", error);
-                        console.log("URL en erreur:", error.config?.url);
-                        this.message =
-                            error.response?.data?.error || "Erreur lors de l'enregistrement";
+                        console.error("Erreur sauvegarde :", error);
+                        this.showMessage(error.response?.data?.error || "Erreur lors de l'enregistrement");
                     } finally {
                         this.loading = false;
                     }
                 },
+
                 async deleteExpense(id) {
                     if (!confirm("Êtes-vous sûr de vouloir supprimer cette dépense ?")) return;
 
-                    const endpoint = "expenses.php"; // juste le fichier, baseURL sera ajouté automatiquement
                     const formData = new FormData();
                     formData.append("action", "delete");
                     formData.append("id", id);
 
-                    // LOGS
-                    console.log("Base URL Axios:", axios.defaults.baseURL);
-                    console.log("Endpoint:", endpoint);
-                    console.log("Requête envoyée:", Array.from(formData.entries()));
-
                     try {
-                        const response = await axios.post(endpoint, formData, {
-                            headers: {
-                                "Content-Type": "multipart/form-data",
-                            },
+                        const response = await axios.post("expenses.php", formData, {
+                            headers: { "Content-Type": "multipart/form-data" },
                         });
 
-                        // LOG de la réponse
-                        console.log("URL utilisée par Axios:", response.config.url);
-                        console.log("Réponse du backend:", response.data);
-
                         if (response.data.success) {
-                            this.message = response.data.message || "Dépense supprimée avec succès";
-
+                            this.showMessage(response.data.message || "Dépense supprimée avec succès");
                             await this.loadExpenses();
-
-                            setTimeout(() => {
-                                this.message = "";
-                            }, 3000);
                         } else {
-                            this.message = response.data.error || "Erreur lors de la suppression";
+                            this.showMessage(response.data.error || "Erreur lors de la suppression");
                         }
                     } catch (error) {
-                        console.error("Erreur Axios:", error);
-                        console.log("URL en erreur:", error.config?.url);
-                        this.message =
-                            error.response?.data?.error || "Erreur lors de la suppression";
+                        console.error("Erreur suppression :", error);
+                        this.showMessage(error.response?.data?.error || "Erreur lors de la suppression");
                     }
                 },
+
                 handleFileUpload(event) {
                     this.form.image = event.target.files[0];
                 },
+
+                // -------------------------------------------------------
+                // Visionneuse image / PDF
+                // -------------------------------------------------------
                 viewImage(image) {
                     this.viewingImage = image;
                 },
+
                 closeImageViewer() {
                     this.viewingImage = null;
                 },
+
                 isPDF(filename) {
                     return filename && filename.toLowerCase().endsWith(".pdf");
                 },
+
+                // -------------------------------------------------------
+                // Formatage
+                // -------------------------------------------------------
                 formatCurrency(amount) {
                     return new Intl.NumberFormat("fr-FR", {
                         style: "currency",
@@ -895,164 +921,244 @@ if (!isset($_SESSION['user_id'])) {
                         minimumFractionDigits: 0,
                     }).format(amount);
                 },
+
                 formatDate(date) {
                     if (!date) return "-";
-                    const d = new Date(date);
-                    return d.toLocaleDateString("fr-FR", {
-                        year: "numeric",
-                        month: "long",
-                        day: "numeric",
+                    return new Date(date).toLocaleDateString("fr-FR", {
+                        year: "numeric", month: "long", day: "numeric",
                     });
                 },
+
                 getCategoryClass(typeId) {
                     const classes = {
-                        1: "cat-blue",
-                        2: "cat-green",
-                        3: "cat-purple",
-                        4: "cat-orange",
-                        5: "cat-pink",
-                        6: "cat-indigo",
-                        7: "cat-teal",
-                        8: "cat-red",
-                        9: "cat-yellow",
+                        1: "cat-blue",   2: "cat-green",  3: "cat-purple",
+                        4: "cat-orange", 5: "cat-pink",   6: "cat-indigo",
+                        7: "cat-teal",   8: "cat-red",    9: "cat-yellow",
                         10: "cat-gray",
                     };
                     return classes[typeId] || "cat-gray";
                 },
+
+                // -------------------------------------------------------
+                // Filtres
+                // -------------------------------------------------------
                 resetFilters() {
-                    this.filters = {
-                        search: "",
-                        category: "",
-                        startDate: "",
-                        endDate: "",
-                        groupBy: "",
-                    };
+                    this.filters = { search: "", category: "", startDate: "", endDate: "", groupBy: "" };
                     this.currentPage = 1;
                 },
-                printReport() {
-                    window.print();
-                },
-                getPrintDateRange() {
-                    if (this.filters.startDate && this.filters.endDate) {
-                        return `Du ${this.formatDate(
-          this.filters.startDate,
-        )} au ${this.formatDate(this.filters.endDate)}`;
-                    } else if (this.filters.startDate) {
-                        return `À partir du ${this.formatDate(this.filters.startDate)}`;
-                    } else if (this.filters.endDate) {
-                        return `Jusqu'au ${this.formatDate(this.filters.endDate)}`;
-                    }
-                    return "Toutes les périodes";
-                },
+
+                // -------------------------------------------------------
+                // Groupement : titre et total
+                // -------------------------------------------------------
                 getGroupTitle(key) {
-                    if (this.filters.groupBy === "category") {
-                        return this.categories[key];
-                    } else if (this.filters.groupBy === "month") {
+                    if (this.filters.groupBy === "category") return this.categories[key];
+                    if (this.filters.groupBy === "month") {
                         const [year, month] = key.split("-");
-                        const date = new Date(year, month - 1);
-                        return date.toLocaleDateString("fr-FR", {
-                            year: "numeric",
-                            month: "long",
-                        });
-                    } else if (this.filters.groupBy === "day") {
-                        return this.formatDate(key);
+                        return new Date(year, month - 1).toLocaleDateString("fr-FR", { year: "numeric", month: "long" });
                     }
+                    if (this.filters.groupBy === "day") return this.formatDate(key);
                     return key;
                 },
+
                 getGroupTotal(group) {
                     return group.reduce((sum, e) => sum + parseFloat(e.amount), 0);
                 },
+
+                // -------------------------------------------------------
+                // Impression
+                // -------------------------------------------------------
+                printReport() {
+                    window.print();
+                },
+
+                getPrintDateRange() {
+                    if (this.filters.startDate && this.filters.endDate) {
+                        return `Du ${this.formatDate(this.filters.startDate)} au ${this.formatDate(this.filters.endDate)}`;
+                    }
+                    if (this.filters.startDate) return `À partir du ${this.formatDate(this.filters.startDate)}`;
+                    if (this.filters.endDate)   return `Jusqu'au ${this.formatDate(this.filters.endDate)}`;
+                    return "Toutes les périodes";
+                },
+
+                // -------------------------------------------------------
+                // Export ZIP (dossiers par catégorie)
+                // -------------------------------------------------------
                 async exportToFolders() {
                     if (this.filteredExpenses.length === 0) {
-                        this.message = "Aucune dépense à exporter.";
-                        setTimeout(() => (this.message = ""), 3000);
+                        this.showMessage("Aucune dépense à exporter.");
                         return;
                     }
 
                     this.exporting = true;
                     try {
-                        const zip = new JSZip();
+                        const zip  = new JSZip();
                         const root = zip.folder("Depenses");
 
-                        // Regrouper les dépenses par catégorie
+                        // Regrouper par catégorie
                         const byCategory = {};
-                        this.filteredExpenses.forEach((expense) => {
+                        this.filteredExpenses.forEach(expense => {
                             const catName = this.categories[expense.type_id];
                             if (!byCategory[catName]) byCategory[catName] = [];
                             byCategory[catName].push(expense);
                         });
 
-                        // Pour chaque catégorie, créer un sous-dossier
                         for (const [catName, expenses] of Object.entries(byCategory)) {
                             const catFolder = root.folder(catName);
-
-                            // Compter les occurrences par date pour éviter les conflits de noms
                             const dateCount = {};
 
                             for (const expense of expenses) {
-                                // Formater la date en dd-mm-yyyy
                                 const [year, month, day] = expense.date.split("-");
                                 const baseName = `${day}-${month}-${year}`;
 
-                                // Gérer les doublons de date dans la même catégorie
+                                // Éviter les conflits de noms sur la même date
                                 dateCount[baseName] = (dateCount[baseName] || 0) + 1;
                                 const suffix = dateCount[baseName] > 1 ? `_${dateCount[baseName]}` : "";
 
                                 if (expense.image) {
                                     try {
-                                        const imageUrl = `https://doffc.xo.je/public/images/${expense.image}`;
-                                        const resp = await fetch(imageUrl);
+                                        const resp = await fetch(`https://doffc.xo.je/public/images/${expense.image}`);
                                         const blob = await resp.blob();
-                                        const ext = expense.image.split(".").pop().toLowerCase();
+                                        const ext  = expense.image.split(".").pop().toLowerCase();
                                         catFolder.file(`${baseName}${suffix}.${ext}`, blob);
                                     } catch {
-                                        // Si fetch échoue, créer un fichier texte
-                                        const lines = [
+                                        // Fallback texte si le fichier est inaccessible
+                                        catFolder.file(`${baseName}${suffix}.txt`, [
                                             `Date : ${day}/${month}/${year}`,
                                             `Catégorie : ${catName}`,
                                             `Montant : ${expense.amount} FCFA`,
                                             `Commentaire : ${expense.comment || "-"}`,
-                                        ].join("\n");
-                                        catFolder.file(`${baseName}${suffix}.txt`, lines);
+                                        ].join("\n"));
                                     }
                                 } else {
-                                    const lines = [
+                                    catFolder.file(`${baseName}${suffix}.txt`, [
                                         `Date : ${day}/${month}/${year}`,
                                         `Catégorie : ${catName}`,
                                         `Montant : ${expense.amount} FCFA`,
                                         `Commentaire : ${expense.comment || "-"}`,
-                                    ].join("\n");
-                                    catFolder.file(`${baseName}${suffix}.txt`, lines);
+                                    ].join("\n"));
                                 }
                             }
                         }
 
-                        // Générer et télécharger le ZIP
-                        const content = await zip.generateAsync({ type: "blob" });
-                        const url = URL.createObjectURL(content);
-                        const a = document.createElement("a");
-                        a.href = url;
+                        // Déclencher le téléchargement
+                        const blob = await zip.generateAsync({ type: "blob" });
+                        const url  = URL.createObjectURL(blob);
+                        const a    = document.createElement("a");
+                        a.href     = url;
                         a.download = "Depenses.zip";
                         document.body.appendChild(a);
                         a.click();
                         document.body.removeChild(a);
                         URL.revokeObjectURL(url);
 
-                        this.message = "Dossier exporté avec succès ! Extrayez Depenses.zip dans votre dossier Téléchargements.";
-                        setTimeout(() => (this.message = ""), 6000);
+                        this.showMessage("Dossier exporté avec succès !", 6000);
                     } catch (e) {
-                        this.message = "Erreur lors de l'export : " + e.message;
-                        setTimeout(() => (this.message = ""), 4000);
+                        console.error("Erreur export ZIP :", e);
+                        this.showMessage("Erreur lors de l'export : " + e.message, 4000);
                     } finally {
                         this.exporting = false;
                     }
+                },
+
+                // -------------------------------------------------------
+                // Export Excel : ouverture / fermeture du modal
+                // -------------------------------------------------------
+                openExcelExport() {
+                    // Pré-sélectionner la vue filtrée par défaut
+                    this.excelOptions.scope     = "filtered";
+                    this.excelOptions.category  = "";
+                    this.excelOptions.startDate = "";
+                    this.excelOptions.endDate   = "";
+                    this.showExcelModal = true;
+                },
+
+                closeExcelExport() {
+                    this.showExcelModal = false;
+                },
+
+                // -------------------------------------------------------
+                // Export Excel : construction d'une ligne selon les colonnes choisies
+                // -------------------------------------------------------
+                buildExcelRow(expense) {
+                    const row  = {};
+                    const cols = this.excelOptions.columns;
+
+                    if (cols.date)     row["Date"]           = this.formatDate(expense.date);
+                    if (cols.category) row["Catégorie"]      = this.categories[expense.type_id] || "-";
+                    if (cols.comment)  row["Commentaire"]    = expense.comment || "-";
+                    if (cols.amount)   row["Montant (FCFA)"] = parseFloat(expense.amount);
+                    if (cols.image)    row["Fichier joint"]  = expense.image || "-";
+
+                    return row;
+                },
+
+                // -------------------------------------------------------
+                // Export Excel : génération et téléchargement du fichier
+                // -------------------------------------------------------
+                runExcelExport() {
+                    const data = this.excelExportData;
+
+                    if (data.length === 0) {
+                        this.showMessage("Aucune dépense à exporter.");
+                        return;
+                    }
+
+                    const workbook = XLSX.utils.book_new();
+
+                    if (this.excelOptions.sheetMode === "by_category") {
+                        // --- Un onglet par catégorie ---
+
+                        // Regrouper les dépenses par catégorie
+                        const groups = {};
+                        data.forEach(expense => {
+                            const catName = this.categories[expense.type_id] || "Autre";
+                            if (!groups[catName]) groups[catName] = [];
+                            groups[catName].push(expense);
+                        });
+
+                        Object.entries(groups).forEach(([catName, expenses]) => {
+                            const rows      = expenses.map(e => this.buildExcelRow(e));
+                            const worksheet = XLSX.utils.json_to_sheet(rows);
+
+                            // Ligne de total si la colonne Montant est incluse
+                            if (this.excelOptions.columns.amount) {
+                                const total = expenses.reduce((sum, e) => sum + parseFloat(e.amount), 0);
+                                XLSX.utils.sheet_add_aoa(worksheet, [["", "", "", `TOTAL : ${total} FCFA`]], { origin: -1 });
+                            }
+
+                            // Les noms d'onglets Excel sont limités à 31 caractères
+                            XLSX.utils.book_append_sheet(workbook, worksheet, catName.substring(0, 31));
+                        });
+
+                    } else {
+                        // --- Feuille unique ---
+                        const rows      = data.map(e => this.buildExcelRow(e));
+                        const worksheet = XLSX.utils.json_to_sheet(rows);
+
+                        // Ligne de total si la colonne Montant est incluse
+                        if (this.excelOptions.columns.amount) {
+                            const total = data.reduce((sum, e) => sum + parseFloat(e.amount), 0);
+                            XLSX.utils.sheet_add_aoa(worksheet, [["", "", "", `TOTAL : ${total} FCFA`]], { origin: -1 });
+                        }
+
+                        XLSX.utils.book_append_sheet(workbook, worksheet, "Dépenses");
+                    }
+
+                    // Nom de fichier avec la date du jour
+                    const today    = new Date().toISOString().split("T")[0];
+                    const fileName = `DOFFC_Depenses_${today}.xlsx`;
+
+                    XLSX.writeFile(workbook, fileName);
+
+                    this.showMessage("Fichier Excel téléchargé avec succès !");
+                    this.closeExcelExport();
                 },
             },
         }).mount("#app");
     </script>
 
 
-    <style scoped>
+    <style>
         * {
             margin: 0;
             padding: 0;
@@ -1066,7 +1172,9 @@ if (!isset($_SESSION['user_id'])) {
             font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
         }
 
-        /* Sidebar */
+        /* ================================================================
+           SIDEBAR
+        ================================================================ */
         .sidebar {
             width: 280px;
             background: linear-gradient(135deg, #1e3a8a 0%, #1e40af 100%);
@@ -1159,7 +1267,9 @@ if (!isset($_SESSION['user_id'])) {
             opacity: 0.8;
         }
 
-        /* Main Content */
+        /* ================================================================
+           CONTENU PRINCIPAL
+        ================================================================ */
         .main-content {
             flex: 1;
             margin-left: 280px;
@@ -1198,7 +1308,9 @@ if (!isset($_SESSION['user_id'])) {
             font-weight: 700;
         }
 
-        /* Filters Section */
+        /* ================================================================
+           FILTRES
+        ================================================================ */
         .filters-section {
             background: white;
             padding: 1.5rem;
@@ -1207,7 +1319,6 @@ if (!isset($_SESSION['user_id'])) {
             margin-bottom: 2rem;
         }
 
-        /* Search Filter */
         .search-filter-wrapper {
             display: flex;
             gap: 1rem;
@@ -1242,15 +1353,8 @@ if (!isset($_SESSION['user_id'])) {
             display: none;
         }
 
-        .toggle-filters-btn:hover {
-            background: #e2e8f0;
-        }
-
-        .toggle-filters-btn.active {
-            background: #3b82f6;
-            border-color: #3b82f6;
-            color: white;
-        }
+        .toggle-filters-btn:hover  { background: #e2e8f0; }
+        .toggle-filters-btn.active { background: #3b82f6; border-color: #3b82f6; color: white; }
 
         .filters-grid {
             display: grid;
@@ -1288,10 +1392,15 @@ if (!isset($_SESSION['user_id'])) {
             display: flex;
             gap: 1rem;
             justify-content: flex-end;
+            flex-wrap: wrap;
         }
 
+        /* ================================================================
+           BOUTONS
+        ================================================================ */
         .btn-primary,
-        .btn-secondary {
+        .btn-secondary,
+        .btn-success {
             padding: 0.75rem 1.5rem;
             border: none;
             border-radius: 8px;
@@ -1305,7 +1414,6 @@ if (!isset($_SESSION['user_id'])) {
             background: #3b82f6;
             color: white;
         }
-
         .btn-primary:hover {
             background: #2563eb;
             transform: translateY(-2px);
@@ -1316,23 +1424,53 @@ if (!isset($_SESSION['user_id'])) {
             background: #e2e8f0;
             color: #475569;
         }
+        .btn-secondary:hover { background: #cbd5e1; }
 
-        .btn-secondary:hover {
-            background: #cbd5e1;
-        }
-
-        /* Message */
-        .message {
+        /* Bouton vert pour l'export Excel */
+        .btn-success {
             background: #10b981;
             color: white;
-            padding: 1rem;
-            border-radius: 8px;
-            margin-bottom: 2rem;
-            text-align: center;
-            font-weight: 500;
+        }
+        .btn-success:hover:not(:disabled) {
+            background: #059669;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
+        }
+        .btn-success:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
         }
 
-        /* Stats Grid */
+        /* ================================================================
+           NOTIFICATION
+        ================================================================ */
+        .message {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: #16a34a;
+            color: #fff;
+            padding: 1rem 1.5rem;
+            border-radius: 8px;
+            z-index: 9999;
+            font-size: 1rem;
+            font-weight: 500;
+            text-align: center;
+            min-width: 260px;
+            max-width: 90%;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+            animation: scaleIn 0.25s ease-out;
+        }
+
+        @keyframes scaleIn {
+            from { opacity: 0; transform: translate(-50%, -50%) scale(0.9); }
+            to   { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+        }
+
+        /* ================================================================
+           CARTES STATISTIQUES
+        ================================================================ */
         .stats-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
@@ -1367,7 +1505,9 @@ if (!isset($_SESSION['user_id'])) {
             color: #1e293b;
         }
 
-        /* Table Container */
+        /* ================================================================
+           TABLEAU DES DÉPENSES
+        ================================================================ */
         .table-container {
             background: white;
             border-radius: 16px;
@@ -1375,18 +1515,14 @@ if (!isset($_SESSION['user_id'])) {
             overflow: hidden;
         }
 
-        .expenses-table-wrapper {
-            overflow-x: auto;
-        }
+        .expenses-table-wrapper { overflow-x: auto; }
 
         .expenses-table {
             width: 100%;
             border-collapse: collapse;
         }
 
-        .expenses-table thead {
-            background: #f1f5f9;
-        }
+        .expenses-table thead { background: #f1f5f9; }
 
         .expenses-table th {
             padding: 1rem;
@@ -1405,9 +1541,7 @@ if (!isset($_SESSION['user_id'])) {
             overflow-wrap: break-word;
         }
 
-        .expenses-table tr:hover {
-            background: #f8fafc;
-        }
+        .expenses-table tr:hover { background: #f8fafc; }
 
         .text-truncate {
             max-width: 200px;
@@ -1417,6 +1551,7 @@ if (!isset($_SESSION['user_id'])) {
             display: inline-block;
         }
 
+        /* Miniature image */
         .image-thumbnail {
             width: 60px;
             height: 60px;
@@ -1426,16 +1561,8 @@ if (!isset($_SESSION['user_id'])) {
             box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
             transition: transform 0.3s;
         }
-
-        .image-thumbnail:hover {
-            transform: scale(1.05);
-        }
-
-        .image-thumbnail img {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-        }
+        .image-thumbnail:hover { transform: scale(1.05); }
+        .image-thumbnail img   { width: 100%; height: 100%; object-fit: cover; }
 
         .pdf-indicator {
             width: 100%;
@@ -1449,11 +1576,9 @@ if (!isset($_SESSION['user_id'])) {
             font-size: 0.8rem;
         }
 
-        .no-image {
-            color: #94a3b8;
-            font-style: italic;
-        }
+        .no-image { color: #94a3b8; font-style: italic; }
 
+        /* Badges catégories */
         .category-badge {
             display: inline-block;
             padding: 0.35rem 0.75rem;
@@ -1463,55 +1588,16 @@ if (!isset($_SESSION['user_id'])) {
             white-space: nowrap;
         }
 
-        .cat-blue {
-            background: #dbeafe;
-            color: #1e40af;
-        }
-
-        .cat-green {
-            background: #d1fae5;
-            color: #065f46;
-        }
-
-        .cat-purple {
-            background: #e9d5ff;
-            color: #6b21a8;
-        }
-
-        .cat-orange {
-            background: #fed7aa;
-            color: #9a3412;
-        }
-
-        .cat-pink {
-            background: #fce7f3;
-            color: #9f1239;
-        }
-
-        .cat-indigo {
-            background: #e0e7ff;
-            color: #3730a3;
-        }
-
-        .cat-teal {
-            background: #ccfbf1;
-            color: #115e59;
-        }
-
-        .cat-red {
-            background: #fee2e2;
-            color: #991b1b;
-        }
-
-        .cat-yellow {
-            background: #fef3c7;
-            color: #92400e;
-        }
-
-        .cat-gray {
-            background: #f1f5f9;
-            color: #475569;
-        }
+        .cat-blue   { background: #dbeafe; color: #1e40af; }
+        .cat-green  { background: #d1fae5; color: #065f46; }
+        .cat-purple { background: #e9d5ff; color: #6b21a8; }
+        .cat-orange { background: #fed7aa; color: #9a3412; }
+        .cat-pink   { background: #fce7f3; color: #9f1239; }
+        .cat-indigo { background: #e0e7ff; color: #3730a3; }
+        .cat-teal   { background: #ccfbf1; color: #115e59; }
+        .cat-red    { background: #fee2e2; color: #991b1b; }
+        .cat-yellow { background: #fef3c7; color: #92400e; }
+        .cat-gray   { background: #f1f5f9; color: #475569; }
 
         .amount-cell {
             font-weight: 700;
@@ -1524,7 +1610,7 @@ if (!isset($_SESSION['user_id'])) {
             gap: 0.5rem;
         }
 
-        /* Boutons d'actions avec icônes blanches */
+        /* Boutons édition / suppression dans le tableau */
         .btn-edit-small,
         .btn-delete-small {
             padding: 0.5rem;
@@ -1538,22 +1624,14 @@ if (!isset($_SESSION['user_id'])) {
             flex-shrink: 0;
         }
 
-        .btn-edit-small {
-            background: #3b82f6;
-            color: white;
-        }
-
+        .btn-edit-small { background: #3b82f6; color: white; }
         .btn-edit-small:hover {
             background: #2563eb;
             transform: translateY(-2px);
             box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
         }
 
-        .btn-delete-small {
-            background: #ef4444;
-            color: white;
-        }
-
+        .btn-delete-small { background: #ef4444; color: white; }
         .btn-delete-small:hover {
             background: #dc2626;
             transform: translateY(-2px);
@@ -1561,11 +1639,11 @@ if (!isset($_SESSION['user_id'])) {
         }
 
         .btn-edit-small svg,
-        .btn-delete-small svg {
-            stroke: white;
-        }
+        .btn-delete-small svg { stroke: white; }
 
-        /* Group Section */
+        /* ================================================================
+           VUE GROUPÉE
+        ================================================================ */
         .group-section {
             margin-bottom: 2rem;
             padding: 1.5rem;
@@ -1587,7 +1665,9 @@ if (!isset($_SESSION['user_id'])) {
             margin-bottom: 1rem;
         }
 
-        /* Pagination */
+        /* ================================================================
+           PAGINATION
+        ================================================================ */
         .pagination {
             display: flex;
             align-items: center;
@@ -1608,21 +1688,9 @@ if (!isset($_SESSION['user_id'])) {
             color: #475569;
         }
 
-        .pagination-btn:hover:not(:disabled) {
-            border-color: #3b82f6;
-            color: #3b82f6;
-        }
-
-        .pagination-btn.active {
-            background: #3b82f6;
-            color: white;
-            border-color: #3b82f6;
-        }
-
-        .pagination-btn:disabled {
-            opacity: 0.4;
-            cursor: not-allowed;
-        }
+        .pagination-btn:hover:not(:disabled) { border-color: #3b82f6; color: #3b82f6; }
+        .pagination-btn.active { background: #3b82f6; color: white; border-color: #3b82f6; }
+        .pagination-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
         .pagination-info {
             margin-left: 1rem;
@@ -1630,7 +1698,9 @@ if (!isset($_SESSION['user_id'])) {
             font-size: 0.9rem;
         }
 
-        /* Empty State */
+        /* ================================================================
+           ÉTAT VIDE
+        ================================================================ */
         .empty-state {
             text-align: center;
             padding: 3rem;
@@ -1638,13 +1708,12 @@ if (!isset($_SESSION['user_id'])) {
             font-size: 1.1rem;
         }
 
-        /* Modal */
+        /* ================================================================
+           MODALS
+        ================================================================ */
         .modal-overlay {
             position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
+            top: 0; left: 0; right: 0; bottom: 0;
             background: rgba(0, 0, 0, 0.6);
             display: flex;
             align-items: center;
@@ -1679,21 +1748,19 @@ if (!isset($_SESSION['user_id'])) {
 
         .modal-header .close-btn {
             display: block;
+            background: none;
+            border: none;
             font-size: 1.8rem;
             color: #64748b;
+            cursor: pointer;
         }
 
-        .modal-header .close-btn:hover {
-            color: #1e293b;
-        }
+        .modal-header .close-btn:hover { color: #1e293b; }
 
-        .expense-form {
-            padding: 1.5rem;
-        }
+        /* Formulaire dans le modal */
+        .expense-form { padding: 1.5rem; }
 
-        .form-group {
-            margin-bottom: 1.5rem;
-        }
+        .form-group { margin-bottom: 1.5rem; }
 
         .form-group label {
             display: block;
@@ -1730,13 +1797,74 @@ if (!isset($_SESSION['user_id'])) {
             margin-top: 2rem;
         }
 
-        /* Image Viewer */
+        /* ================================================================
+           MODAL EXPORT EXCEL : éléments spécifiques
+        ================================================================ */
+
+        /* Sélecteur de période sur deux colonnes */
+        .date-range-row {
+            display: flex;
+            gap: 1rem;
+        }
+
+        .date-range-item {
+            flex: 1;
+        }
+
+        .label-small {
+            font-size: 0.85rem;
+            font-weight: 400 !important;
+            color: #64748b !important;
+            margin-bottom: 0.25rem !important;
+        }
+
+        /* Liste des colonnes à cocher */
+        .columns-checklist {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            margin-top: 0.5rem;
+        }
+
+        .checkbox-label {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-size: 0.95rem;
+            color: #475569;
+            cursor: pointer;
+            padding: 0.4rem 0.5rem;
+            border-radius: 6px;
+            transition: background 0.2s;
+        }
+
+        .checkbox-label:hover { background: #f1f5f9; }
+
+        .checkbox-label input[type="checkbox"] {
+            width: 16px;
+            height: 16px;
+            cursor: pointer;
+            accent-color: #3b82f6;
+        }
+
+        /* Résumé avant téléchargement */
+        .export-preview {
+            background: #f0f9ff;
+            border: 2px solid #bae6fd;
+            border-radius: 8px;
+            padding: 1rem;
+            font-size: 0.95rem;
+            color: #0369a1;
+            margin-bottom: 1rem;
+            line-height: 1.6;
+        }
+
+        /* ================================================================
+           VISIONNEUSE IMAGE / PDF
+        ================================================================ */
         .image-viewer-overlay {
             position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
+            top: 0; left: 0; right: 0; bottom: 0;
             background: rgba(0, 0, 0, 0.9);
             display: flex;
             align-items: center;
@@ -1756,35 +1884,22 @@ if (!isset($_SESSION['user_id'])) {
 
         .close-btn-viewer {
             position: absolute;
-            top: 1rem;
-            right: 1rem;
+            top: 1rem; right: 1rem;
             background: rgba(0, 0, 0, 0.7);
             color: white;
             border: none;
             border-radius: 50%;
-            width: 40px;
-            height: 40px;
+            width: 40px; height: 40px;
             font-size: 1.5rem;
             cursor: pointer;
             z-index: 10;
             transition: background 0.3s;
         }
+        .close-btn-viewer:hover { background: rgba(0, 0, 0, 0.9); }
 
-        .close-btn-viewer:hover {
-            background: rgba(0, 0, 0, 0.9);
-        }
+        .image-container img { max-width: 100%; max-height: 85vh; display: block; }
 
-        .image-container img {
-            max-width: 100%;
-            max-height: 85vh;
-            display: block;
-        }
-
-        .pdf-container iframe {
-            width: 80vw;
-            height: 85vh;
-            border: none;
-        }
+        .pdf-container iframe { width: 80vw; height: 85vh; border: none; }
 
         .pdf-note {
             padding: 1rem;
@@ -1792,23 +1907,16 @@ if (!isset($_SESSION['user_id'])) {
             background: #f8fafc;
         }
 
-        .pdf-link {
-            color: #3b82f6;
-            text-decoration: none;
-            font-weight: 600;
-        }
+        .pdf-link { color: #3b82f6; text-decoration: none; font-weight: 600; }
+        .pdf-link:hover { text-decoration: underline; }
 
-        .pdf-link:hover {
-            text-decoration: underline;
-        }
-
-        /* FAB - CORRECTION ICI */
+        /* ================================================================
+           BOUTON FLOTTANT (FAB)
+        ================================================================ */
         .fab {
             position: fixed;
-            bottom: 2rem;
-            right: 2rem;
-            width: 60px;
-            height: 60px;
+            bottom: 2rem; right: 2rem;
+            width: 60px; height: 60px;
             border-radius: 50%;
             background: #3b82f6;
             color: white;
@@ -1818,7 +1926,6 @@ if (!isset($_SESSION['user_id'])) {
             box-shadow: 0 4px 20px rgba(59, 130, 246, 0.4);
             transition: all 0.3s;
             z-index: 1500;
-            /* Augmenté pour rester au-dessus de l'overlay du sidebar */
         }
 
         .fab:hover {
@@ -1826,16 +1933,13 @@ if (!isset($_SESSION['user_id'])) {
             box-shadow: 0 6px 30px rgba(59, 130, 246, 0.6);
         }
 
-        /* Zone d'impression optimisée - masquée par défaut */
-        .print-area {
-            display: none;
-        }
+        /* ================================================================
+           ZONE D'IMPRESSION (masquée à l'écran)
+        ================================================================ */
+        .print-area { display: none; }
 
-        /* Styles d'impression optimisés pour PDF */
         @media print {
-            body * {
-                visibility: hidden;
-            }
+            body * { visibility: hidden; }
 
             .no-print,
             .no-print *,
@@ -1857,14 +1961,11 @@ if (!isset($_SESSION['user_id'])) {
             }
 
             #print-area,
-            #print-area * {
-                visibility: visible !important;
-            }
+            #print-area * { visibility: visible !important; }
 
             #print-area {
                 position: absolute;
-                left: 0;
-                top: 0;
+                left: 0; top: 0;
                 width: 100%;
                 display: block !important;
                 padding: 2rem;
@@ -1872,7 +1973,6 @@ if (!isset($_SESSION['user_id'])) {
                 color: #1f2937;
             }
 
-            /* En-tête */
             .print-header {
                 text-align: center;
                 margin-bottom: 2rem;
@@ -1886,24 +1986,14 @@ if (!isset($_SESSION['user_id'])) {
                 font-weight: 700;
                 color: #1e3a8a;
                 margin: 0 0 0.5rem 0;
-                letter-spacing: -0.5px;
             }
 
-            .print-header p {
-                margin: 0.3rem 0;
-                font-size: 12px;
-                color: #6b7280;
-            }
+            .print-header p  { margin: 0.3rem 0; font-size: 12px; color: #6b7280; }
+            .print-header h2 { font-size: 18px; color: #1e3a8a; margin: 0.75rem 0 0.5rem; }
+            .print-header .date-print { font-size: 11px; color: #9ca3af; margin-top: 0.5rem; }
 
-            .print-header .date-print {
-                font-size: 11px;
-                color: #9ca3af;
-                margin-top: 0.5rem;
-            }
-
-            /* Statistiques */
             .print-stats {
-                background: linear-gradient(135deg, #f0f4f8 0%, #f9fbfc 100%);
+                background: #f0f4f8;
                 border: 1px solid #e5e7eb;
                 border-radius: 6px;
                 padding: 1.5rem;
@@ -1912,53 +2002,32 @@ if (!isset($_SESSION['user_id'])) {
                 display: grid;
                 grid-template-columns: 1fr 1fr;
                 gap: 1.5rem;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
             }
 
-            .print-stats-item {
-                display: flex;
-                flex-direction: column;
-            }
+            .print-stats-item  { display: flex; flex-direction: column; }
+            .print-stats-label { font-size: 11px; color: #6b7280; font-weight: 500; margin-bottom: 0.3rem; text-transform: uppercase; letter-spacing: 0.5px; }
+            .print-stats-value { font-size: 18px; font-weight: 700; color: #1e3a8a; }
 
-            .print-stats-label {
-                font-size: 11px;
-                color: #6b7280;
-                font-weight: 500;
-                margin-bottom: 0.3rem;
-                text-transform: uppercase;
-                letter-spacing: 0.5px;
-            }
-
-            .print-stats-value {
-                font-size: 18px;
-                font-weight: 700;
-                color: #1e3a8a;
-            }
-
-            /* Tableau d'impression */
             .print-table {
                 width: 100%;
                 border-collapse: collapse;
                 margin-bottom: 2rem;
                 font-size: 11px;
-                background: white;
             }
 
             .print-table th,
-            .print-table td {
-                border: 1px solid #d1d5db;
-                padding: 0.75rem;
-                text-align: left;
-            }
+            .print-table td { border: 1px solid #d1d5db; padding: 0.75rem; text-align: left; }
 
             .print-table th {
-                background: linear-gradient(135deg, #1e3a8a 0%, #1e40af 100%);
+                background: #1e3a8a;
                 color: white;
                 font-weight: 600;
                 -webkit-print-color-adjust: exact;
                 print-color-adjust: exact;
                 text-transform: uppercase;
                 font-size: 10px;
-                letter-spacing: 0.5px;
             }
 
             .print-table tbody tr:nth-child(even) {
@@ -1976,7 +2045,6 @@ if (!isset($_SESSION['user_id'])) {
                 border-top: 2px solid #1e3a8a;
             }
 
-            /* Pied de page */
             .print-footer {
                 text-align: center;
                 margin-top: 2.5rem;
@@ -1987,12 +2055,12 @@ if (!isset($_SESSION['user_id'])) {
                 color: #9ca3af;
             }
 
-            .print-footer p {
-                margin: 0.3rem 0;
-            }
+            .print-footer p { margin: 0.3rem 0; }
         }
 
-        /* RESPONSIVE MOBILE */
+        /* ================================================================
+           RESPONSIVE MOBILE
+        ================================================================ */
         @media (max-width: 768px) {
             .sidebar {
                 transform: translateX(-100%);
@@ -2000,29 +2068,19 @@ if (!isset($_SESSION['user_id'])) {
                 max-width: 280px;
             }
 
-            .sidebar.sidebar-open {
-                transform: translateX(0);
-            }
+            .sidebar.sidebar-open { transform: translateX(0); }
 
             .sidebar-overlay {
                 display: block;
                 position: fixed;
-                top: 0;
-                left: 0;
-                right: 0;
-                bottom: 0;
+                top: 0; left: 0; right: 0; bottom: 0;
                 background: rgba(0, 0, 0, 0.5);
                 z-index: 999;
             }
 
-            .main-content {
-                margin-left: 0;
-                padding: 1rem;
-            }
+            .main-content { margin-left: 0; padding: 1rem; }
 
-            .burger-btn {
-                display: flex;
-            }
+            .burger-btn { display: flex; }
 
             .page-title {
                 font-size: 1.4rem;
@@ -2031,23 +2089,13 @@ if (!isset($_SESSION['user_id'])) {
                 text-overflow: ellipsis;
             }
 
-            /* Filters Mobile */
-            .filters-section {
-                padding: 1rem;
-            }
+            .filters-section { padding: 1rem; }
 
-            .search-filter-wrapper {
-                gap: 0.5rem;
-            }
+            .search-filter-wrapper { gap: 0.5rem; }
 
-            .search-input {
-                font-size: 16px;
-            }
+            .search-input { font-size: 16px; }
 
-            .toggle-filters-btn {
-                display: block;
-                padding: 0.6rem 0.8rem;
-            }
+            .toggle-filters-btn { display: block; padding: 0.6rem 0.8rem; }
 
             .filters-grid {
                 grid-template-columns: 1fr;
@@ -2058,10 +2106,7 @@ if (!isset($_SESSION['user_id'])) {
                 margin-bottom: 0;
             }
 
-            .filters-grid.expanded {
-                max-height: 500px;
-                margin-bottom: 1rem;
-            }
+            .filters-grid.expanded { max-height: 500px; margin-bottom: 1rem; }
 
             .filters-actions {
                 flex-direction: column;
@@ -2071,148 +2116,28 @@ if (!isset($_SESSION['user_id'])) {
                 transition: all 0.3s ease;
             }
 
-            .filters-actions.show-actions {
-                max-height: 200px;
-            }
+            .filters-actions.show-actions { max-height: 300px; }
 
             .btn-primary,
-            .btn-secondary {
-                width: 100%;
-                padding: 0.65rem;
-                font-size: 0.9rem;
-            }
+            .btn-secondary,
+            .btn-success { width: 100%; padding: 0.65rem; font-size: 0.9rem; }
 
-            /* Stats Mobile */
-            .stats-grid {
-                grid-template-columns: 1fr;
-                gap: 1rem;
-                margin-bottom: 1.5rem;
-            }
+            .stats-grid { grid-template-columns: 1fr; gap: 1rem; margin-bottom: 1.5rem; }
+            .stat-card  { padding: 1rem; }
+            .stat-value { font-size: 1.5rem; }
 
-            .stat-card {
-                padding: 1rem;
-            }
-
-            .stat-value {
-                font-size: 1.5rem;
-            }
-
-            /* Table Mobile */
             .expenses-table-wrapper {
                 overflow-x: auto;
                 -webkit-overflow-scrolling: touch;
             }
 
-            .expenses-table {
-                min-width: 600px;
-            }
+            .expenses-table { min-width: 600px; }
 
-            .expenses-table th {
-                padding: 0.75rem 0.5rem;
-                font-size: 0.8rem;
-            }
+            .expenses-table th { padding: 0.75rem 0.5rem; font-size: 0.8rem; }
+            .expenses-table td { padding: 0.75rem 0.5rem; font-size: 0.85rem; }
 
-            .expenses-table td {
-                padding: 0.75rem 0.5rem;
-                font-size: 0.85rem;
-            }
-
-            /* Data Labels Mobile */
-            @media (max-width: 600px) {
-                .expenses-table {
-                    display: block;
-                    min-width: 100%;
-                }
-
-                .expenses-table thead {
-                    display: none;
-                }
-
-                .expenses-table tbody {
-                    display: block;
-                    width: 100%;
-                }
-
-                .expenses-table tr {
-                    display: block;
-                    border: 1px solid #e2e8f0;
-                    border-radius: 8px;
-                    margin-bottom: 1rem;
-                    overflow: hidden;
-                }
-
-                .expenses-table td {
-                    display: block;
-                    padding: 0.75rem;
-                    text-align: right;
-                    border-bottom: 1px solid #f1f5f9;
-                    position: relative;
-                    padding-left: 45%;
-                }
-
-                .expenses-table td:last-child {
-                    border-bottom: none;
-                }
-
-                .expenses-table td[data-label]::before {
-                    content: attr(data-label);
-                    position: absolute;
-                    left: 0.75rem;
-                    font-weight: 600;
-                    color: #475569;
-                    text-align: left;
-                    width: 40%;
-                }
-
-                .expenses-table td:first-child {
-                    text-align: left;
-                }
-
-                .image-thumbnail {
-                    width: 50px;
-                    height: 50px;
-                }
-
-                .category-badge {
-                    font-size: 0.75rem;
-                    padding: 0.25rem 0.5rem;
-                }
-
-                .actions-cell {
-                    justify-content: flex-start;
-                    flex-direction: row;
-                    gap: 0.5rem;
-                }
-
-                .btn-edit-small,
-                .btn-delete-small {
-                    padding: 0.35rem;
-                }
-
-                .btn-edit-small svg,
-                .btn-delete-small svg {
-                    width: 14px;
-                    height: 14px;
-                }
-
-                .text-truncate {
-                    max-width: 100%;
-                    white-space: normal;
-                    overflow: visible;
-                    text-overflow: unset;
-                }
-            }
-
-            /* Pagination Mobile */
-            .pagination {
-                gap: 0.25rem;
-                padding: 1rem 0.5rem;
-            }
-
-            .pagination-btn {
-                padding: 0.4rem 0.6rem;
-                font-size: 0.85rem;
-            }
+            .pagination     { gap: 0.25rem; padding: 1rem 0.5rem; }
+            .pagination-btn { padding: 0.4rem 0.6rem; font-size: 0.85rem; }
 
             .pagination-info {
                 margin-left: 0;
@@ -2222,77 +2147,84 @@ if (!isset($_SESSION['user_id'])) {
                 font-size: 0.75rem;
             }
 
-            /* FAB Mobile */
             .fab {
-                width: 50px;
-                height: 50px;
-                bottom: 1.5rem;
-                right: 1.5rem;
+                width: 50px; height: 50px;
+                bottom: 1.5rem; right: 1.5rem;
                 font-size: 1.5rem;
-                z-index: 1500;
-                /* Assure qu'il reste visible même en mobile */
             }
 
-            /* Modal Mobile */
-            .modal-content {
-                max-width: 95%;
-                max-height: 85vh;
-            }
+            .modal-content { max-width: 95%; max-height: 85vh; }
+            .modal-header h3 { font-size: 1.2rem; }
+            .expense-form { padding: 1rem; }
+            .form-group { margin-bottom: 1rem; }
 
-            .modal-header h3 {
-                font-size: 1.2rem;
-            }
+            .form-actions { flex-direction: column; gap: 0.5rem; }
+            .form-actions button { width: 100%; }
 
-            .expense-form {
-                padding: 1rem;
-            }
+            /* Export Excel : date range en colonne sur mobile */
+            .date-range-row { flex-direction: column; }
+        }
 
-            .form-group {
+        /* Très petits écrans : tableau en mode carte */
+        @media (max-width: 600px) {
+            .expenses-table       { display: block; min-width: 100%; }
+            .expenses-table thead { display: none; }
+            .expenses-table tbody { display: block; width: 100%; }
+
+            .expenses-table tr {
+                display: block;
+                border: 1px solid #e2e8f0;
+                border-radius: 8px;
                 margin-bottom: 1rem;
+                overflow: hidden;
             }
 
-            .form-actions {
-                flex-direction: column;
+            .expenses-table td {
+                display: block;
+                padding: 0.75rem;
+                text-align: right;
+                border-bottom: 1px solid #f1f5f9;
+                position: relative;
+                padding-left: 45%;
+            }
+
+            .expenses-table td:last-child { border-bottom: none; }
+
+            .expenses-table td[data-label]::before {
+                content: attr(data-label);
+                position: absolute;
+                left: 0.75rem;
+                font-weight: 600;
+                color: #475569;
+                text-align: left;
+                width: 40%;
+            }
+
+            .expenses-table td:first-child { text-align: left; }
+
+            .image-thumbnail { width: 50px; height: 50px; }
+            .category-badge  { font-size: 0.75rem; padding: 0.25rem 0.5rem; }
+
+            .actions-cell {
+                justify-content: flex-start;
+                flex-direction: row;
                 gap: 0.5rem;
             }
 
-            .form-actions button {
-                width: 100%;
-            }
-        }
+            .btn-edit-small,
+            .btn-delete-small { padding: 0.35rem; }
 
-        .message {
-            position: fixed;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            background: #16a34a;
-            color: #fff;
-            padding: 1rem 1.5rem;
-            border-radius: 8px;
-            z-index: 9999;
-            font-size: 1rem;
-            font-weight: 500;
-            text-align: center;
-            min-width: 260px;
-            max-width: 90%;
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
-            animation: scaleIn 0.25s ease-out;
-        }
+            .btn-edit-small svg,
+            .btn-delete-small svg { width: 14px; height: 14px; }
 
-        @keyframes scaleIn {
-            from {
-                opacity: 0;
-                transform: translate(-50%, -50%) scale(0.9);
-            }
-
-            to {
-                opacity: 1;
-                transform: translate(-50%, -50%) scale(1);
+            .text-truncate {
+                max-width: 100%;
+                white-space: normal;
+                overflow: visible;
+                text-overflow: unset;
             }
         }
     </style>
 
 </body>
-
 </html>
